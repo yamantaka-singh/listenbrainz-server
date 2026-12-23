@@ -11,6 +11,7 @@ from sqlalchemy import text
 from brainzutils import musicbrainz_db
 
 from data.model.external_service import ExternalServiceType
+from listenbrainz import messybrainz
 from listenbrainz.db import external_service_oauth
 from listenbrainz.domain.importer_service import ImporterService
 from listenbrainz.webserver import db_conn, listens_conn
@@ -159,7 +160,7 @@ class AudioscrobblerService(ImporterService):
         """ Import a user's loved tracks from an audioscrobbler-compatible service into the LB feedback table.
 
         This method retrieves the entire list of loved tracks for a user, converts track mbids
-        to recording mbids, looks up msids for tracks without mbids, and inserts loved feedback.
+        to recording mbids, looks up or creates msids for tracks without mbids, and inserts loved feedback.
 
         Args:
              user_id: the listenbrainz user id of the user
@@ -187,7 +188,15 @@ class AudioscrobblerService(ImporterService):
         for item in items_without_mbids:
             key = f"{item['track_name'].lower()}-{item['artist_name'].lower()}"
             item["msid"] = msids_map.get(key)
-        msid_feedback = [(x["timestamp"], x["msid"]) for x in items_without_mbids if x["msid"]]
+
+        # tracks nobody has listened to on LB yet do not have a msid, so create one to not lose the feedback
+        new_items = [x for x in items_without_mbids if not x["msid"]]
+        new_msids = messybrainz.insert_all_in_transaction(
+            listens_conn, [{"title": x["track_name"], "artist": x["artist_name"]} for x in new_items]
+        )
+        for item, msid in zip(new_items, new_msids):
+            item["msid"] = msid
+        msid_feedback = [(x["timestamp"], x["msid"]) for x in items_without_mbids]
 
         bulk_insert_loved_tracks(user_id, mbid_feedback, "recording_mbid")
         bulk_insert_loved_tracks(user_id, msid_feedback, "recording_msid")

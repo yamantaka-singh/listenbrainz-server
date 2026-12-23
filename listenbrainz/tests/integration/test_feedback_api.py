@@ -1400,15 +1400,15 @@ class FeedbackAPITestCase(IntegrationTestCase):
         self.assert200(r)
         self.assertDictEqual(r.json, {
             "total": 8,
-            "imported": 6,
+            "imported": 8,
         })
         r = self.client.get(
             self.custom_url_for("feedback_api_v1.get_feedback_for_user", user_name=self.user["musicbrainz_id"]))
         print(r.json)
 
         data = r.json
-        self.assertEqual(data["count"], 6)
-        self.assertEqual(data["total_count"], 6)
+        self.assertEqual(data["count"], 8)
+        self.assertEqual(data["total_count"], 8)
         self.assertEqual(data["offset"], 0)
         expected_mbids = [
             "7ac86b1a-d183-40ca-9d41-df2d90681ffd",
@@ -1436,7 +1436,7 @@ class FeedbackAPITestCase(IntegrationTestCase):
         ])
         # No track MBIDs in Libre.fm data, so load_recordings_from_tracks returns empty
         mock_load_recordings.return_value = {}
-        # Pre-insert MessyBrainz submissions so bulk_get_msids can match them
+        # Pre-insert some MessyBrainz submissions, the other tracks should get a new MSID
         expected_msid_1 = messybrainz.submit_recording(self.listens_conn, "Die Yung", "Death Souljah")
         expected_msid_2 = messybrainz.submit_recording(self.listens_conn, "KNOW MY NAME", "aeter")
         self.listens_conn.commit()
@@ -1450,18 +1450,21 @@ class FeedbackAPITestCase(IntegrationTestCase):
         self.assert200(r)
         self.assertDictEqual(r.json, {
             "total": 6,
-            "imported": 2,
+            "imported": 6,
         })
         r = self.client.get(
-            self.custom_url_for("feedback_api_v1.get_feedback_for_user", user_name=self.user["musicbrainz_id"]))
+            self.custom_url_for("feedback_api_v1.get_feedback_for_user", user_name=self.user["musicbrainz_id"],
+                                metadata="true"))
 
         data = r.json
-        self.assertEqual(data["count"], 2)
-        self.assertEqual(data["total_count"], 2)
+        self.assertEqual(data["count"], 6)
+        self.assertEqual(data["total_count"], 6)
         self.assertEqual(data["offset"], 0)
         received_msids = {f["recording_msid"] for f in data["feedback"]}
         self.assertIn(expected_msid_1, received_msids)
         self.assertIn(expected_msid_2, received_msids)
+        received_tracks = {f["track_metadata"]["track_name"] for f in data["feedback"]}
+        self.assertIn("MAKALYNN", received_tracks)
 
     @mock.patch("listenbrainz.domain.navidrome.NavidromeService.get_user")
     @mock.patch("listenbrainz.domain.navidrome.MBIDMapper.search")
